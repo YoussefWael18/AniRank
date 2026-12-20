@@ -31,7 +31,7 @@ def test_models(spark):
     rows = [(u, i, 8 + (u + i) % 3) for u in range(1, 11) for i in range(1, 21)]
     ratings = spark.createDataFrame(rows, "user_id int, anime_id int, rating int")
     catalog = spark.range(1, 31).selectExpr(
-        "cast(id as int) anime_id", "'Action, Drama' genre"
+        "cast(id as int) anime_id", "'Action, Drama' genre, 'TV' type"
     )
     train, test = split(ratings)
     assert train.join(test, PAIR).count() == 0
@@ -44,7 +44,7 @@ def test_models(spark):
         predict(predictions, train.agg(F.avg("rating")).first()[0]),
         train.groupBy("anime_id").agg(F.count("*").alias("Popularity")),
         collaborative(likes, users),
-        content(likes, items, catalog),
+        content(likes, items, catalog).select(*PAIR, "Content"),
     ).cache()
     assert scores.dropna(subset=MODELS).count() == items.count()
     assert not scores.filter("anime_id > 20").take(1)
@@ -120,3 +120,29 @@ def test_training_only_validation(spark):
     } == {-1.0, 1.0}
     assert build_als(10, 0.1, 10.0).getImplicitPrefs()
     assert not build_als(10, 0.1).getImplicitPrefs()
+
+
+def test_tfidf_profile_and_cosine(spark):
+    from anirank.models.content import title_vectors, user_vectors
+
+    catalog = spark.createDataFrame(
+        [
+            (1, "Slice of Life, Comedy", "TV"),
+            (2, "Comedy", "Movie"),
+            (3, "Drama", "TV"),
+            (4, "Drama", "Movie"),
+            (5, "Slice of Life, Comedy", "TV"),
+        ],
+        "anime_id int, genre string, type string",
+    )
+    likes = spark.createDataFrame([(1, 1), (1, 2), (2, 1)], "user_id int, anime_id int")
+    vectors = title_vectors(catalog).cache()
+    profiles = {r.user_id: r.profile for r in user_vectors(likes, vectors).collect()}
+    assert all(v.size == 5 for v in profiles.values())
+    a, b = [r.tfidf for r in vectors.orderBy("anime_id").take(2)]
+    assert list(profiles[1]) == pytest.approx([(x + y) / 2 for x, y in zip(a, b)])
+    candidates_df = spark.createDataFrame([(2, 5), (2, 4)], "user_id int, anime_id int")
+    scores = {
+        r.anime_id: r.Content for r in content(likes, candidates_df, catalog).collect()
+    }
+    assert scores == pytest.approx({5: 1.0, 4: 0.0})
