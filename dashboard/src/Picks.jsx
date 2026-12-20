@@ -1,5 +1,5 @@
 import React from "react";
-import { users, models, picks } from "./snapshot";
+import { users, models, picks, liked } from "./snapshot";
 
 export default function Picks({ user, setUser, model, setModel }) {
   return (
@@ -27,14 +27,25 @@ export default function Picks({ user, setUser, model, setModel }) {
           ))}
         </nav>
       </div>
+      {liked[user] && (
+        <p className="liked">
+          <b>Liked:</b> {liked[user].join(" · ")}
+        </p>
+      )}
       <h2>Top 10 picks</h2>
-      <p>{models[model][1]} Training history excluded.</p>
+      <p>
+        {models[model][1]} Training history excluded. ✓ marks a title this fan
+        rated 8+ in the hidden test set.
+      </p>
       <ol aria-live="polite">
         {picks[user][model].map((pick, i) => (
           <li key={pick.anime_id}>
             <b>{String(i + 1).padStart(2, "0")}</b>
             <div>
-              <h3>{pick.name}</h3>
+              <h3>
+                {pick.hit && <mark title="Liked in the test set">✓</mark>}
+                {pick.name}
+              </h3>
               <span>
                 {pick.type} · {pick.genre}
               </span>

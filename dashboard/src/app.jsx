@@ -74,7 +74,7 @@ function App() {
           setModel={setModel}
         />
       )}
-      <footer>ANIRANK　 /　 {source}　 /　 Sampled evaluation</footer>
+      <footer>ANIRANK　 /　 {source}　 /　 Full-catalog evaluation</footer>
     </main>
   );
 }

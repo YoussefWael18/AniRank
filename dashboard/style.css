@@ -302,3 +302,18 @@ li > div {
     width: min(37%, 160px);
   }
 }
+mark {
+  background: var(--lime);
+  border: 2px solid;
+  border-radius: 5px;
+  padding: 0 5px;
+  margin-right: 6px;
+  font-size: 14px;
+}
+.liked {
+  background: white;
+  border: var(--line);
+  border-radius: 9px;
+  padding: 10px 14px;
+  margin-top: 18px;
+}
