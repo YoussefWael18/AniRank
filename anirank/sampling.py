@@ -61,3 +61,17 @@ def history(train):
         .filter(F.col("n") <= EXPERIMENT["history_limit"])
         .select(*PAIR)
     )
+
+
+def pair_counts(train):
+    """Count directed co-like pairs before aggregation without materializing them."""
+    counts = (
+        train.filter(F.col("rating") >= EXPERIMENT["like_threshold"])
+        .groupBy("user_id")
+        .count()
+    )
+    totals = []
+    for limit in (12, EXPERIMENT["history_limit"]):
+        n = F.least(F.col("count"), F.lit(limit))
+        totals.append(F.sum(n * (n - 1)).alias(str(limit)))
+    return counts.agg(*totals).first().asDict()

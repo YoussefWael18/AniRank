@@ -91,3 +91,12 @@ def test_full_catalog(spark):
     }
     assert not pool.join(train, PAIR).take(1)
     assert pool.filter("rating is not null").count() == 2
+
+
+def test_history_growth(spark):
+    from anirank.sampling import pair_counts
+
+    train = spark.range(60).selectExpr("1 user_id", "id anime_id", "9 rating")
+    assert pair_counts(train) == {"12": 132, "50": 2450}
+    assert history(train).count() == 50
+    assert not history(train).exceptAll(history(train.repartition(2))).take(1)

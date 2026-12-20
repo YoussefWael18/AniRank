@@ -18,7 +18,7 @@ seed = 411
 test_modulus = 5
 like_threshold = 8
 max_users = 2500
-history_limit = 12
+history_limit = 50
 top_k = 10
 benchmark_percentages = [10, 50, 100]
 
