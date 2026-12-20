@@ -47,14 +47,17 @@ def test_models(spark):
         content(likes, items, catalog),
     ).cache()
     assert scores.dropna(subset=MODELS).count() == items.count()
-    assert scores.filter("anime_id > 20 and ALS BETWEEN 8 AND 10").count() == 100
+    assert not scores.filter("anime_id > 20").take(1)
     assert scores.filter("CF > 0 AND Content > 0").count()
     assert (
-        ranked(scores.filter("anime_id > 20"), "Popularity")
+        ranked(
+            catalog.withColumn("user_id", F.lit(1)).withColumn("Popularity", F.lit(1)),
+            "Popularity",
+        )
         .filter("pos=1")
         .first()
         .anime_id
-        == 21
+        == 1
     )
 
 
@@ -74,3 +77,17 @@ def test_metrics(spark):
         "ndcg": 0,
     }
     assert errors(frame) == pytest.approx({"rmse": 2**0.5, "mae": 1})
+
+
+def test_full_catalog(spark):
+    schema = "user_id int, anime_id int, rating double"
+    train = spark.createDataFrame([(1, 1, 9.0), (2, 2, 8.0), (3, 3, 4.0)], schema)
+    test = spark.createDataFrame([(1, 2, 8.0), (2, 4, 9.0), (3, 5, 9.0)], schema)
+    catalog = spark.range(1, 7).toDF("anime_id")
+    pool = candidates(train, test, catalog)
+    # Title 5 only occurs in an ineligible viewer's test set. Title 6 is unrated.
+    assert {(r.user_id, r.anime_id) for r in pool.collect()} == {
+        (u, i) for u in (1, 2) for i in range(1, 6) if i != u
+    }
+    assert not pool.join(train, PAIR).take(1)
+    assert pool.filter("rating is not null").count() == 2
