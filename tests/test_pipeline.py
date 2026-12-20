@@ -39,7 +39,7 @@ def test_models(spark):
     assert not items.join(train, PAIR).take(1)
     likes = history(train)
     users = items.select("user_id").distinct()
-    predictions = build_als().fit(train).transform(items)
+    predictions = build_als(10, 0.1).fit(train).transform(items)
     scores = combine_scores(
         predict(predictions, train.agg(F.avg("rating")).first()[0]),
         train.groupBy("anime_id").agg(F.count("*").alias("Popularity")),
@@ -100,3 +100,23 @@ def test_history_growth(spark):
     assert pair_counts(train) == {"12": 132, "50": 2450}
     assert history(train).count() == 50
     assert not history(train).exceptAll(history(train.repartition(2))).take(1)
+
+
+def test_training_only_validation(spark):
+    from anirank.models.als import implicit_feedback, validation_split
+
+    ratings = spark.range(1, 501).selectExpr(
+        "1 user_id", "id anime_id", "1 + id % 10 rating"
+    )
+    train, test = split(ratings)
+    fit, val = validation_split(train)
+    assert 0 < val.count() < train.count()
+    assert fit.count() + val.count() == train.count()
+    assert not fit.join(val, PAIR).take(1)
+    assert not fit.union(val).join(test, PAIR).take(1)
+    assert implicit_feedback(train).count() == train.count()
+    assert {
+        r.rating for r in implicit_feedback(train).select("rating").distinct().collect()
+    } == {-1.0, 1.0}
+    assert build_als(10, 0.1, 10.0).getImplicitPrefs()
+    assert not build_als(10, 0.1).getImplicitPrefs()

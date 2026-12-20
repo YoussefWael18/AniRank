@@ -23,9 +23,12 @@ top_k = 10
 benchmark_percentages = [10, 50, 100]
 
 [als]
-rank = 12
-maxIter = 5
-regParam = 0.12
+maxIter = 10
+ranks = [10, 20, 50]
+regularization = [0.05, 0.1, 0.2]
+alphas = [1.0, 10.0, 40.0]
+validation_users = 250
+validation_modulus = 10
 numUserBlocks = 4
 numItemBlocks = 4
 
