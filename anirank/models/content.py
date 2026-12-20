@@ -1,6 +1,6 @@
 """Cosine similarity between a title and the mean TF-IDF vector of liked titles."""
 
-from pyspark.ml.feature import CountVectorizer, IDF, Normalizer
+from pyspark.ml.feature import IDF, CountVectorizer, Normalizer
 from pyspark.ml.functions import vector_to_array
 from pyspark.ml.stat import Summarizer
 from pyspark.sql import functions as F

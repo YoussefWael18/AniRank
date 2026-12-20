@@ -2,9 +2,9 @@ import pytest
 from pyspark.sql import functions as F
 
 from anirank.evaluation import errors, metrics, ranked
-from anirank.models import MODELS, combine_scores
-from anirank.models.als import build_als, predict
-from anirank.models.collaborative import collaborative
+from anirank.models import MODELS
+from anirank.models.als import build_als, implicit_feedback, implicit_scores, predict
+from anirank.models.collaborative import cf_predictions, collaborative, similarities
 from anirank.models.content import content
 from anirank.preparation import clean
 from anirank.sampling import candidates, history, split
@@ -39,16 +39,37 @@ def test_models(spark):
     assert not items.join(train, PAIR).take(1)
     likes = history(train)
     users = items.select("user_id").distinct()
-    predictions = build_als(10, 0.1).fit(train).transform(items)
-    scores = combine_scores(
-        predict(predictions, train.agg(F.avg("rating")).first()[0]),
-        train.groupBy("anime_id").agg(F.count("*").alias("Popularity")),
-        collaborative(likes, users),
-        content(likes, items, catalog).select(*PAIR, "Content"),
-    ).cache()
-    assert scores.dropna(subset=MODELS).count() == items.count()
-    assert not scores.filter("anime_id > 20").take(1)
-    assert scores.filter("CF > 0 AND Content > 0").count()
+    explicit = build_als(10, 0.1).fit(train)
+    predictions = predict(
+        explicit.transform(items), train.agg(F.avg("rating")).first()[0]
+    )
+    assert predictions.filter("ALS < 1 or ALS > 10").count() == 0
+    model = build_als(10, 0.1, 1.0).fit(implicit_feedback(train))
+    weights = similarities(likes).cache()
+    popularity = train.groupBy("anime_id").agg(F.count("*").alias("Popularity"))
+    frames = {
+        "Popularity": items.join(popularity, "anime_id", "left").fillna(
+            0, ["Popularity"]
+        ),
+        "CF": collaborative(weights, likes, items),
+        "ALS": implicit_scores(model, items),
+        "Content": content(likes, items, catalog),
+    }
+    assert set(frames) == set(MODELS)
+    expected = {(r.user_id, r.anime_id) for r in items.collect()}
+    assert {u for u, i in expected} == {r.user_id for r in users.collect()}
+    for name, frame in frames.items():
+        rows = frame.collect()
+        assert len(rows) == len(expected)
+        assert {(r.user_id, r.anime_id) for r in rows} == expected
+        assert all(r[name] is not None for r in rows)
+    assert (
+        errors(
+            cf_predictions(weights, train, items.filter("rating is not null")),
+            "CF_rating",
+        )["rmse"]
+        <= 9
+    )
     assert (
         ranked(
             catalog.withColumn("user_id", F.lit(1)).withColumn("Popularity", F.lit(1)),
@@ -146,3 +167,17 @@ def test_tfidf_profile_and_cosine(spark):
         r.anime_id: r.Content for r in content(likes, candidates_df, catalog).collect()
     }
     assert scores == pytest.approx({5: 1.0, 4: 0.0})
+
+
+def test_weighted_cf_and_fallback(spark):
+    schema = "user_id int, anime_id int, rating double"
+    train = spark.createDataFrame([(1, 1, 10.0), (1, 2, 2.0)], schema)
+    judged = spark.createDataFrame([(1, 3, 7.0), (1, 4, 8.0)], schema)
+    weights = spark.createDataFrame(
+        [(1, 3, 0.75), (2, 3, 0.25)], "seed int, anime_id int, sim double"
+    )
+    predictions = cf_predictions(weights, train, judged)
+    assert {r.anime_id: r.CF_rating for r in predictions.collect()} == {3: 8.0, 4: 6.0}
+    assert errors(predictions, "CF_rating") == pytest.approx(
+        {"mae": 1.5, "rmse": 2.5**0.5}
+    )

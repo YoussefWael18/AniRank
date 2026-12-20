@@ -3,8 +3,7 @@
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 
-from .models import MODELS
-from .settings import EXPERIMENT
+from .settings import EXPERIMENT, PAIR
 
 K = EXPERIMENT["top_k"]
 
@@ -40,8 +39,8 @@ def metrics(scores, top):
     )
 
 
-def errors(scores):
-    residual = F.col("ALS") - F.col("rating")
+def errors(scores, column="ALS"):
+    residual = F.col(column) - F.col("rating")
     return (
         scores.agg(
             F.sqrt(F.avg(residual * residual)).alias("rmse"),
@@ -52,22 +51,19 @@ def errors(scores):
     )
 
 
-def evaluate(scores, catalog):
-    table, picks = {}, {}
-    for model in MODELS:
-        top = ranked(scores, model).cache()
-        table[model] = metrics(scores, top)
-        if model == "ALS":
-            table[model].update(errors(scores))
-        rows = (
-            top.join(F.broadcast(catalog), "anime_id")
-            .orderBy("user_id", "pos")
-            .select("user_id", "anime_id", "name", "genre", "type")
-            .collect()
-        )
-        for row in rows:
-            pick = row.asDict()
-            user = str(pick.pop("user_id"))
-            picks.setdefault(user, {}).setdefault(model, []).append(pick)
-        top.unpersist()
-    return table, picks
+def evaluate_model(scores, model, catalog, judged, picks):
+    """Materialize one top-K at a time and reuse the same relevance denominator."""
+    top = ranked(scores.select(*PAIR, "rating", model), model).cache()
+    values = metrics(judged, top)
+    rows = (
+        top.join(F.broadcast(catalog), "anime_id")
+        .orderBy("user_id", "pos")
+        .select("user_id", "anime_id", "name", "genre", "type")
+    )
+    for row in rows.toLocalIterator():
+        pick = row.asDict()
+        user = str(pick.pop("user_id"))
+        picks.setdefault(user, {}).setdefault(model, []).append(pick)
+    top.unpersist(blocking=True)
+    print(model, values, flush=True)
+    return values
