@@ -17,7 +17,7 @@ An anime recommendation system built with Apache Spark. Four recommenders run on
 
 1. Click **Open in Colab** above.
 2. `Runtime → Run all`. The notebook installs Spark, clones this repo, and downloads the dataset with `kagglehub`. If Kaggle asks for credentials, add `KAGGLE_USERNAME` and `KAGGLE_KEY` under Colab **Secrets**, or upload `anime.csv` and `rating.csv` to `/content/Dataset/`.
-3. The last cell prints a `trycloudflare.com` link to the dashboard.
+3. The last cell opens the dashboard through Colab's port proxy: a link for a new tab, and the dashboard inline under the cell.
 
 A full run takes about 10–15 minutes on the free runtime. Set `QUICK_RUN = True` in the settings cell for a short rehearsal.
 
